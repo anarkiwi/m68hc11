@@ -26,7 +26,7 @@ Decodes with `cpu.disassemble` what control flow reaches, and returns a `Listing
 
   | Kind | Listed as |
   | --- | --- |
-  | `bytes` | `FCB` |
+  | `bytes` | `FCB`, the characters beside it |
   | `words` | `FDB` |
   | `code` | `FDB`, one to a line: code pointers, each an entry (but `$FFFF`) |
   | `string` | `FCC`, `FCB` for what does not print |

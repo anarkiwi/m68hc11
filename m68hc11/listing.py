@@ -261,14 +261,15 @@ def linear(cpu, lo: int, hi: int, *, extents=(), names=None, labeler=default_lab
 
 
 def _data_lines(mem: bytes, row: Row):
-    """``(address, directive, operand, comment)`` of a data row's lines."""
+    """``(address, directive, operand)`` of a data row's lines; ``FCB`` operands carry
+    their characters."""
     lo, hi = row.start, row.end
     kind = row.extent.kind if row.extent else "mixed"
     if kind in ("words", "code"):
         step = 2 if kind == "code" else ROW_BYTES
         for a in range(lo, hi, step):
             words = range(a, min(a + step, hi), 2)
-            yield a, "FDB", ",".join(f"${mem[w] << 8 | mem[w + 1]:04X}" for w in words), ""
+            yield a, "FDB", ",".join(f"${mem[w] << 8 | mem[w + 1]:04X}" for w in words)
         return
     chars = {"bytes": 0, "string": 1}.get(kind, MIXED_CHARS)
     pattern = rb"(?s)(.)\1{%d,}" % (ROW_BYTES - 1)
@@ -279,7 +280,7 @@ def _data_lines(mem: bytes, row: Row):
         for a in range(start, end, ROW_BYTES):
             chunk = mem[a : min(a + ROW_BYTES, end)]
             shown = "".join(chr(b) if 0x20 <= b < 0x7F else "." for b in chunk)
-            yield a, "FCB", ",".join(f"${b:02X}" for b in chunk), f"|{shown}|"
+            yield a, "FCB", ",".join(f"${b:02X}" for b in chunk) + f"  |{shown}|"
 
     at = lo
     for m in re.finditer(pattern, mem[lo:hi]):
@@ -289,9 +290,9 @@ def _data_lines(mem: bytes, row: Row):
             for a in range(start, end, ROW_CHARS):
                 shown = mem[a : min(a + ROW_CHARS, end)].decode("ascii")
                 quote = next(c for c in DELIMITERS if c not in shown)
-                yield a, "FCC", f"{quote}{shown}{quote}", ""
+                yield a, "FCC", f"{quote}{shown}{quote}"
         else:
-            yield start, "FILL", f"${mem[start]:02X},{end - start}", ""
+            yield start, "FILL", f"${mem[start]:02X},{end - start}"
         at = end
     yield from plain(at, hi)
 
@@ -350,7 +351,8 @@ def text(
         note = notes.get(row.start)
         st = row.insn
         if st is None:
-            for addr, op, arg, remark in _data_lines(mem, row):
+            for addr, op, arg in _data_lines(mem, row):
+                remark = ""
                 if row.extent and row.extent.kind == "code":
                     to = mem[addr] << 8 | mem[addr + 1]
                     remark = named(to) if to in lst.labels else ""
