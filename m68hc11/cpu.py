@@ -474,7 +474,7 @@ class HC11:
         x=None,
         y=None,
         max_steps: int = 1_000_000,
-        sentinel: int = 0xFFFE,
+        sentinel: int = 0xFFFE,  # pylint: disable=redefined-builtin
     ) -> State:
         """Call ``addr`` like a subroutine and return the post-state.
 
