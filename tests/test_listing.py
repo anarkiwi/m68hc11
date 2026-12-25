@@ -25,12 +25,14 @@ CODE = bytes([
 
 
 def load(data=CODE, cpu=HC11, base=BASE):
+    """A CPU with ``data`` loaded at ``base``."""
     c = cpu()
     c.load(data, base)
     return c
 
 
 def trace(data=CODE, entries=(BASE,), cpu=HC11, **kw):
+    """Descend through ``data`` from ``entries``."""
     kw.setdefault("spans", [(BASE, BASE + 0x40)])
     return descend(load(data, cpu), entries, **kw)
 
@@ -84,7 +86,7 @@ def test_descend_follows_flow():
         *(0x8010, 0x8014, 0x8015),
     ]
     assert lst.unresolved == [0x800D]
-    assert lst.external == {}
+    assert not lst.external
     assert lst.labels == {
         0x800A: "loc_800A",
         0x8010: "sub_8010",
@@ -271,6 +273,7 @@ def test_vectors(cpu):
 
 @pytest.fixture(name="image")
 def fixture_image(tmp_path):
+    """A small image on disk."""
     path = tmp_path / "rom.bin"
     path.write_bytes(CODE.ljust(0x7FFE, b"\xff") + b"\x80\x00")
     return f"{path}@{BASE:X}"

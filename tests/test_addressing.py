@@ -4,6 +4,7 @@ import m68hc11
 
 
 def make(prog, base=0x0100, **regs):
+    """A CPU with ``prog`` loaded and PC at it."""
     c = m68hc11.HC11()
     c.load(bytes(prog), base)
     c.set_regs(pc=base, **regs)

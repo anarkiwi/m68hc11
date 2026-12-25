@@ -4,6 +4,7 @@ import m68hc11
 
 
 def make(prog, base=0x0100, **regs):
+    """A CPU with ``prog`` loaded and PC at it."""
     c = m68hc11.HC11()
     c.load(bytes(prog), base)
     c.set_regs(pc=base, **regs)
@@ -14,7 +15,7 @@ def make(prog, base=0x0100, **regs):
 # Loads / stores set N,Z and clear V; carry untouched
 # --------------------------------------------------------------------------- #
 def test_ldaa_flags():
-    c = make([0x86, 0x00], ccr=m68hc11._C)  # LDAA #$00 with C preset
+    c = make([0x86, 0x00], ccr=m68hc11.CC_C)  # LDAA #$00 with C preset
     c.step()
     assert c.z is True and c.n is False and c.v is False
     assert c.c is True  # loads don't touch carry
@@ -70,7 +71,7 @@ def test_adda_half_carry_and_carry():
 
 
 def test_adca_uses_carry():
-    c = make([0x89, 0x00], a=0x00, ccr=m68hc11._C)  # ADCA #$00 with C=1
+    c = make([0x89, 0x00], a=0x00, ccr=m68hc11.CC_C)  # ADCA #$00 with C=1
     c.step()
     assert c.a == 0x01 and c.c is False
 
@@ -82,7 +83,7 @@ def test_suba_borrow():
 
 
 def test_sbca_uses_carry():
-    c = make([0x82, 0x00], a=0x05, ccr=m68hc11._C)  # SBCA #$00 with borrow
+    c = make([0x82, 0x00], a=0x05, ccr=m68hc11.CC_C)  # SBCA #$00 with borrow
     c.step()
     assert c.a == 0x04
 
@@ -156,7 +157,7 @@ def test_tst():
 
 
 def test_inx_dex_only_affect_z():
-    c = make([0x08], x=0xFFFF, ccr=m68hc11._C)  # INX -> 0x0000, Z set
+    c = make([0x08], x=0xFFFF, ccr=m68hc11.CC_C)  # INX -> 0x0000, Z set
     c.step()
     assert c.x == 0x0000 and c.z is True and c.c is True  # C preserved
 
@@ -176,11 +177,11 @@ def test_asl_memory():
 
 
 def test_rol_ror_through_carry():
-    c = make([0x49], a=0x80, ccr=m68hc11._C)  # ROLA: 0x80<<1 | C=1 -> 0x01, C=1
+    c = make([0x49], a=0x80, ccr=m68hc11.CC_C)  # ROLA: 0x80<<1 | C=1 -> 0x01, C=1
     c.step()
     assert c.a == 0x01 and c.c is True
 
-    c = make([0x46], a=0x01, ccr=m68hc11._C)  # RORA: C->bit7, 0x01>>1 -> 0x80, C=1
+    c = make([0x46], a=0x01, ccr=m68hc11.CC_C)  # RORA: C->bit7, 0x01>>1 -> 0x80, C=1
     c.step()
     assert c.a == 0x80 and c.c is True and c.n is True
 
@@ -412,7 +413,7 @@ def test_wai_stop_reason():
 
 
 def test_stop_disabled_when_s_set_acts_as_nop():
-    c = make([0xCF, 0x01], ccr=m68hc11._S)  # STOP with S set -> NOP ; NOP
+    c = make([0xCF, 0x01], ccr=m68hc11.CC_S)  # STOP with S set -> NOP ; NOP
     st = c.step()
     assert st.cycles == 2 and c.stopped is False
     assert c.pc == 0x0101
