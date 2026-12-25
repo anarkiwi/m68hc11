@@ -1,16 +1,17 @@
 """Instruction-level emulator for the Motorola 68HC11 microcontroller core.
 
-A single self-contained module with no third-party dependencies.  The goal is
+No third-party dependencies.  The goal is
 to *execute real ROM machine code* and read back exactly what it computes
 (register values, memory writes, elapsed bus cycles) so that arithmetic/timing
 done in firmware can be derived by running it rather than by reading a
 disassembly.
 
 The public API lives on :class:`HC11`.  See ``README.md`` for usage.
+:mod:`m68hc11.listing` disassembles a loaded image by recursive descent.
 
 Design notes
 ------------
-* Big-endian, single flat 64 KB address space.
+* Big-endian, one flat address space, ``$0000-$FFFF``.
 * CCR layout (bit 7 -> bit 0): ``S X H I N Z V C``.
 * The stack grows downward; ``SP`` points at the next *free* byte.  16-bit
   pushes store the low byte first (HC11 convention), so the value lands in
@@ -26,7 +27,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Callable, List, Optional, Tuple, Union
 
-__version__ = "0.2.0"
+from .listing import Extent, Listing, Xref, descend, equates, linear, text, xref_text
+
+__version__ = "0.3.0"
 __all__ = [
     "HC11",
     "HD6303",
@@ -34,6 +37,14 @@ __all__ = [
     "State",
     "IllegalOpcode",
     "HC11Error",
+    "Extent",
+    "Listing",
+    "Xref",
+    "descend",
+    "equates",
+    "linear",
+    "text",
+    "xref_text",
     "__version__",
 ]
 
@@ -85,13 +96,46 @@ class _Opnd:
 # --------------------------------------------------------------------------- #
 @dataclass
 class Step:
-    """Returned by :meth:`HC11.step` and passed to the trace callback."""
+    """One decoded instruction: returned by :meth:`HC11.step` and
+    :meth:`HC11.disassemble`, and passed to the trace callback."""
 
     pc: int  # address of the instruction just decoded
     opcode: bytes  # full instruction bytes (including any prefix)
     mnemonic: str  # human-readable disassembly text
     cycles: int  # bus cycles this instruction costs
     ea: Optional[int]  # resolved effective address, if any
+    op: str = ""  # operation name, e.g. "JSR" ("" if illegal)
+    mode: str = ""  # addressing mode, as in the opcode tables ("" if illegal)
+    value: Optional[int] = None  # immediate operand
+    relative: Optional[int] = None  # target of a relative branch
+
+    @property
+    def end(self) -> int:
+        """The address after the instruction."""
+        return self.pc + len(self.opcode)
+
+    @property
+    def kind(self) -> str:
+        """How control leaves it: ``seq`` (on to :attr:`end`), ``branch`` (to :attr:`end`
+        or :attr:`target`), ``jump`` (to :attr:`target`), ``call`` (to :attr:`target`,
+        returning to :attr:`end`), ``return``, or ``illegal``."""
+        if not self.op:
+            return "illegal"
+        return _FLOW.get(self.op) or ("seq" if self.relative is None else "branch")
+
+    @property
+    def target(self) -> Optional[int]:
+        """Where a transfer goes; ``None`` if indexed, or not a transfer."""
+        if self.relative is None and self.kind in ("jump", "call") and self.mode != "idx":
+            return self.ea
+        return self.relative
+
+    @property
+    def ref(self) -> Optional[int]:
+        """The address of the memory operand; ``None`` if indexed, or without one."""
+        if self.mode in _DIRECT_MODES and self.kind not in ("jump", "call"):
+            return self.ea
+        return None
 
 
 @dataclass
@@ -1121,6 +1165,18 @@ PAGE1: dict[int, Entry] = {
     0xFF: ("STX", "ext", _stx, 5),
 }
 
+# Control flow of the opcodes that do not just run on to the next instruction.
+_FLOW = {
+    "BRA": "jump",
+    "JMP": "jump",
+    "BSR": "call",
+    "JSR": "call",
+    "RTS": "return",
+    "RTI": "return",
+}
+# Modes whose memory operand has an address of its own.
+_DIRECT_MODES = ("dir", "ext", "bdir", "brdir", "immdir")
+
 # Page 2 ($18): Y-register operations and Y-indexed addressing.
 PAGE2: dict[int, Entry] = {
     0x08: ("INY", "inh", _op_iny, 4),
@@ -1275,7 +1331,32 @@ _PRESCALE = (1, 4, 8, 16)
 
 
 class HC11:
-    """A Motorola 68HC11 CPU core with a flat 64 KB memory."""
+    """A Motorola 68HC11 CPU core with a flat memory, ``$0000-$FFFF``."""
+
+    #: The interrupt vector table: ``{address: source}``.
+    VECTORS = {
+        0xFFD6: "SCI",
+        0xFFD8: "SPI",
+        0xFFDA: "PAI",
+        0xFFDC: "PAOV",
+        0xFFDE: "TOF",
+        0xFFE0: "OC5",
+        0xFFE2: "OC4",
+        0xFFE4: "OC3",
+        0xFFE6: "OC2",
+        0xFFE8: "OC1",
+        0xFFEA: "IC3",
+        0xFFEC: "IC2",
+        0xFFEE: "IC1",
+        0xFFF0: "RTI",
+        0xFFF2: "IRQ",
+        0xFFF4: "XIRQ",
+        0xFFF6: "SWI",
+        0xFFF8: "ILLOP",
+        0xFFFA: "COP",
+        0xFFFC: "CLM",
+        0xFFFE: "RESET",
+    }
 
     # ------------------------------------------------------------------ #
     # Construction / reset
@@ -1571,7 +1652,9 @@ class HC11:
         o = _Opnd()
         text = self._decode(mnem, mode, idxchar, idxval, o)
 
-        step_obj = Step(start_pc, bytes(self._fetched), text, cyc, o.ea)
+        step_obj = Step(
+            start_pc, bytes(self._fetched), text, cyc, o.ea, mnem, mode, o.value, o.target
+        )
         if self._trace is not None:
             self._trace(step_obj)
 
@@ -1773,7 +1856,8 @@ class HC11:
             idxval = self.y if page in (2, 4) else self.x
             o = _Opnd()
             text = self._decode(mnem, mode, idxchar, idxval, o)
-            return Step(start_pc, bytes(self._fetched), text, cyc, o.ea)
+            fetched = bytes(self._fetched)
+            return Step(start_pc, fetched, text, cyc, o.ea, mnem, mode, o.value, o.target)
         finally:
             self.pc, self._fetched = saved_pc, saved_fetched
 
@@ -1965,6 +2049,20 @@ class HD6303(HC11):
     the 68HC11 table and are *not* guaranteed cycle-exact for the 6303; the six
     Hitachi-specific opcodes carry their documented HD6303 cycle counts.
     """
+
+    VECTORS = {
+        0xFFEA: "IRQ2",
+        0xFFEC: "CMI",
+        0xFFEE: "TRAP",
+        0xFFF0: "SCI",
+        0xFFF2: "TOF",
+        0xFFF4: "OCF",
+        0xFFF6: "ICF",
+        0xFFF8: "IRQ1",
+        0xFFFA: "SWI",
+        0xFFFC: "NMI",
+        0xFFFE: "RESET",
+    }
 
     def __init__(self, *, ram_fill: int = 0x00) -> None:
         super().__init__(ram_fill=ram_fill)
