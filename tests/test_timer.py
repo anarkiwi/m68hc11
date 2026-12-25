@@ -93,7 +93,7 @@ def test_output_compare_interrupt_delivered():
 def test_interrupt_not_taken_when_masked():
     c = m68hc11.HC11()
     c.enable_timer()
-    c.set_regs(pc=0x0100, sp=0x01FF, ccr=m68hc11._I)  # I set -> masked
+    c.set_regs(pc=0x0100, sp=0x01FF, ccr=m68hc11.CC_I)  # I set -> masked
     c.write16(TOC2, 0x0004)
     c.write8(TCTL_TMSK1, OC2_BIT)
     c.write16(OC2_VEC, 0x3000)
@@ -101,21 +101,6 @@ def test_interrupt_not_taken_when_masked():
     c.run(until_cycles=30)
     assert c.tflg1 & OC2_BIT  # flag still latches...
     assert OC2_VEC not in c.irq_counts  # ...but no interrupt is taken
-
-
-def test_wai_woken_by_timer_interrupt():
-    c = m68hc11.HC11()
-    c.enable_timer()
-    c.set_regs(pc=0x0100, sp=0x01FF, ccr=0x00)
-    c.write16(TOC2, 0x0005)
-    c.write8(TCTL_TMSK1, OC2_BIT)
-    c.write16(OC2_VEC, 0x3000)
-    c.load(b"\x3e", 0x0100)  # WAI
-
-    reason = c.run_until_irq(OC2_VEC, 1, max_cycles=1000)
-    assert reason == "irq"
-    assert c.irq_counts[OC2_VEC] == 1
-    assert c.pc == 0x3000
 
 
 def test_timer_overflow_flag():

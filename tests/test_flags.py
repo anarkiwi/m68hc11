@@ -214,7 +214,7 @@ def test_branch_dispatch():
     assert c.pc == 0x0106
 
     # BCC not taken when C set
-    assert _branch_taken(0x24, ccr=m68hc11._C) is False
+    assert _branch_taken(0x24, ccr=m68hc11.CC_C) is False
     # BCC taken when C clear
     assert _branch_taken(0x24, ccr=0x00) is True
 

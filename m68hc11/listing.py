@@ -9,9 +9,10 @@ from __future__ import annotations
 import re
 from bisect import bisect_left
 from collections import defaultdict
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from itertools import pairwise
-from typing import Callable, Dict, Iterable, List, NamedTuple, Optional, Sequence, Set, Tuple
+from typing import NamedTuple
 
 __all__ = [
     "Extent",
@@ -44,7 +45,7 @@ class Extent:
     start: int
     end: int
     kind: str = "bytes"
-    name: Optional[str] = None
+    name: str | None = None
 
     def __post_init__(self) -> None:
         if self.kind not in KINDS:
@@ -56,6 +57,7 @@ class Extent:
 
     @property
     def words(self) -> bool:
+        """Whether it is listed as 16-bit words."""
         return self.kind in ("words", "code")
 
 
@@ -74,8 +76,8 @@ class Row(NamedTuple):
 
     start: int
     end: int
-    insn: Optional[object] = None
-    extent: Optional[Extent] = None
+    insn: object | None = None
+    extent: Extent | None = None
 
 
 @dataclass
@@ -83,26 +85,26 @@ class Listing:
     """What :func:`descend` or :func:`linear` found."""
 
     cpu: object
-    spans: List[Tuple[int, int]]
-    insns: Dict[int, object]  # {pc: Step}, ascending
-    extents: List[Extent]
-    entries: Dict[int, str]  # {address: why}
-    names: Dict[int, str]  # the names given
-    labels: Dict[int, str] = field(default_factory=dict)  # those and the generated
-    xrefs: Dict[int, List[Xref]] = field(default_factory=dict)  # {address: its references}
-    unresolved: List[int] = field(default_factory=list)  # indexed jumps and calls
-    external: Dict[int, str] = field(default_factory=dict)  # {address reached, not decoded: why}
+    spans: list[tuple[int, int]]
+    insns: dict[int, object]  # {pc: Step}, ascending
+    extents: list[Extent]
+    entries: dict[int, str]  # {address: why}
+    names: dict[int, str]  # the names given
+    labels: dict[int, str] = field(default_factory=dict)  # those and the generated
+    xrefs: dict[int, list[Xref]] = field(default_factory=dict)  # {address: its references}
+    unresolved: list[int] = field(default_factory=list)  # indexed jumps and calls
+    external: dict[int, str] = field(default_factory=dict)  # {address reached, not decoded: why}
 
-    def rows(self, cuts: Iterable[int] = ()) -> List[Row]:
+    def rows(self, cuts: Iterable[int] = ()) -> list[Row]:
         """The rows of the spans, ascending; data is cut at labels and at ``cuts``.
         An instruction that starts inside another has a row too."""
         cut_at = sorted({*self.labels, *cuts})
         items = [Row(pc, st.end, st) for pc, st in self.insns.items()]
         items += [Row(e.start, e.end, None, e) for e in self.extents]
         items.sort(key=lambda r: r.start)
-        rows: List[Row] = []
+        rows: list[Row] = []
 
-        def data(lo: int, hi: int, extent: Optional[Extent]) -> None:
+        def data(lo: int, hi: int, extent: Extent | None) -> None:
             inside = cut_at[bisect_left(cut_at, lo + 1) : bisect_left(cut_at, hi)]
             if extent and extent.words:
                 inside = [a for a in inside if (a - lo) % 2 == 0]
@@ -126,14 +128,14 @@ class Listing:
         return rows
 
 
-def default_labeler(addr: int, kinds: Set[str], code: bool) -> str:
+def default_labeler(addr: int, kinds: set[str], code: bool) -> str:
     """``sub_XXXX`` for a call's target, ``loc_XXXX`` for other code, ``dat_XXXX``
     for data."""
     prefix = "dat" if not code else "sub" if "call" in kinds else "loc"
     return f"{prefix}_{addr:04X}"
 
 
-def _spans(spans, extents) -> List[Tuple[int, int]]:
+def _spans(spans, extents) -> list[tuple[int, int]]:
     spans = sorted(spans) if spans else [(0, 0x10000)]
     for lo, hi in spans:
         if not 0 <= lo < hi <= 0x10000:
@@ -178,13 +180,13 @@ def _finish(lst: Listing, tables: Iterable[Xref], labeler) -> Listing:
 
 def descend(
     cpu,
-    entries: Iterable[int] | Dict[int, str] = (),
+    entries: Iterable[int] | dict[int, str] = (),
     *,
-    spans: Sequence[Tuple[int, int]] = (),
+    spans: Sequence[tuple[int, int]] = (),
     extents: Iterable[Extent] = (),
-    refs: Iterable[Tuple[int, int]] = (),
-    names: Optional[Dict[int, str]] = None,
-    labeler: Callable[[int, Set[str], bool], Optional[str]] = default_labeler,
+    refs: Iterable[tuple[int, int]] = (),
+    names: dict[int, str] | None = None,
+    labeler: Callable[[int, set[str], bool], str | None] = default_labeler,
 ) -> Listing:
     """Decode what control flow reaches from ``entries`` in ``cpu``'s memory.
 
@@ -289,7 +291,7 @@ def _data_lines(mem: bytes, row: Row):
         if chars and m["text"]:
             for a in range(start, end, ROW_CHARS):
                 shown = mem[a : min(a + ROW_CHARS, end)].decode("ascii")
-                quote = next(c for c in DELIMITERS if c not in shown)
+                quote = [c for c in DELIMITERS if c not in shown][0]
                 yield a, "FCC", f"{quote}{shown}{quote}"
         else:
             yield start, "FILL", f"${mem[start]:02X},{end - start}"
@@ -300,10 +302,10 @@ def _data_lines(mem: bytes, row: Row):
 def text(
     lst: Listing,
     *,
-    comments: Optional[Dict[int, str]] = None,
-    notes: Optional[Dict[int, str]] = None,
-    blocks: Optional[Dict[int, Sequence[str]]] = None,
-    pointers: Optional[Iterable[int]] = None,
+    comments: dict[int, str] | None = None,
+    notes: dict[int, str] | None = None,
+    blocks: dict[int, Sequence[str]] | None = None,
+    pointers: Iterable[int] | None = None,
 ) -> str:
     """The listing: ``ADDR  BYTES  INSTRUCTION  ; notes``, a line above each label.
 
@@ -318,13 +320,13 @@ def text(
     comments, notes, blocks = comments or {}, notes or {}, blocks or {}
     known = lst.labels if pointers is None else lst.labels.keys() & set(pointers)
     mem = bytes(lst.cpu.mem)
-    out: List[str] = []
+    out: list[str] = []
 
     def named(addr: int) -> str:
         about = comments.get(addr)
         return lst.labels[addr] + (f" ({about})" if about else "")
 
-    def line(addr: int, raw: str, op: str, arg: str, *remarks: Optional[str]) -> None:
+    def line(addr: int, raw: str, op: str, arg: str, *remarks: str | None) -> None:
         remark = "  ".join(filter(None, remarks))
         body = f"{addr:04X}  {raw:<14}  {op:<5} {arg}"
         out.append((f"{body:<44} ; {remark}" if remark else body).rstrip())
@@ -372,7 +374,7 @@ def text(
 
 
 def equates(
-    lst: Listing, addrs: Optional[Iterable[int]] = None, comments: Optional[Dict[int, str]] = None
+    lst: Listing, addrs: Iterable[int] | None = None, comments: dict[int, str] | None = None
 ) -> str:
     """``NAME EQU $ADDR  ; comment`` for the labels at ``addrs``: by default those
     that head no row, being outside the spans or inside an instruction or word."""

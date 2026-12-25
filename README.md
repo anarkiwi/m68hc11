@@ -134,7 +134,7 @@ class HC11:
     def __init__(self, *, ram_fill: int = 0x00) -> None: ...
 
     # memory
-    def load(self, data: bytes, base: int) -> None      # raw blob copy (no hooks)
+    def load(self, data: bytes, base: int) -> None      # raw blob copy (no hooks), wraps at $FFFF
     def read(self, addr: int, n: int = 1) -> bytes
     def write(self, addr: int, data: bytes | int) -> None
     def read16(self, addr: int) -> int                  # big-endian
@@ -171,9 +171,10 @@ class HC11:
     def run_until_irq(self, vector, count=1, max_cycles=10_000_000) -> str
 ```
 
-`Step` (returned by `step` and `disassemble`, passed to the trace fn): `pc`,
-`opcode` bytes, a `mnemonic` disassembly string, `cycles` (this instruction), the
-resolved `ea` (effective address) if any, and the decoded operand:
+`Step` (returned by `step` and `disassemble`, passed to the trace fn) is an
+immutable record: `pc`, `opcode` bytes, a `mnemonic` disassembly string, `cycles`
+(this instruction), the resolved `ea` (effective address) if any, and the decoded
+operand:
 
 | Field | Meaning |
 | --- | --- |
@@ -183,10 +184,15 @@ resolved `ea` (effective address) if any, and the decoded operand:
 | `target` | where a transfer goes, `None` if indexed |
 | `ref` | the memory operand's address, `None` if indexed |
 | `value` | the immediate |
+| `mask` | the mask of a bit operation |
+| `index` | the register an indexed mode uses, `X` or `Y` |
 | `end` | the address after the instruction |
 
 `State` (returned by `call`): all registers + individual flags + `cycles`
 elapsed during the call.
+
+`CC_S CC_X CC_H CC_I CC_N CC_Z CC_V CC_C` are the CCR bit masks, for building a
+`ccr` value.
 
 `run()` stop reasons: `"max_steps"`, `"until_pc"`, `"until_cycles"`, `"wai"`,
 `"stop"`, `"illegal"`.
@@ -216,6 +222,8 @@ Layered on top of the core — the core works without ever calling
 `enable_timer()`. When enabled, a 16-bit free-running counter `TCNT` advances by
 the prescale selected in `TMSK2`, output compares latch flags in `TFLG1`, and
 enabled+unmasked sources deliver vectored interrupts (full HC11 context stacked).
+A CPU waiting in `WAI` skips straight to its next interrupt; with none enabled
+`run()` returns `"wai"`, at `until_cycles` if that is given.
 The on-chip register block base defaults to `$1000` and is parameterizable.
 
 ```python
@@ -258,8 +266,16 @@ pytest
 - `DAA` leaves the `V` flag unchanged (the reference manual documents `V` as
   undefined after `DAA`).
 - `IDIV`/`FDIV` leave `N` and `H` unaffected; divide-by-zero sets `C` and forces
-  the quotient (`X`) to `$FFFF`.
+  the quotient (`X`) to `$FFFF`. An `FDIV` that overflows (`D >= X`) sets `V`,
+  forces `X` to `$FFFF` and leaves `D` alone.
+- On the HD6303, `SWI` vectors through `$FFFA` and interrupts stack seven bytes:
+  there is no Y.
 - `TAP` can clear the `X` (XIRQ) mask but, per the hardware, cannot set it.
+
+## Development
+
+`pip install -e ".[dev]"`, then see [docs/development.md](docs/development.md) for
+the checks CI runs, the benchmark and the differential comparison tool.
 
 ## Reference material
 
