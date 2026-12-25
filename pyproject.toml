@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "m68hc11"
-version = "0.2.0"
-description = "Instruction-level emulator for the Motorola 68HC11 and Hitachi HD6301/HD6303 microcontroller cores"
+version = "0.3.0"
+description = "Instruction-level emulator and disassembler for the Motorola 68HC11 and Hitachi HD6301/HD6303 microcontroller cores"
 readme = "README.md"
 requires-python = ">=3.12"
 license = "Apache-2.0"
@@ -21,6 +21,7 @@ keywords = [
     "motorola",
     "emulator",
     "simulator",
+    "disassembler",
     "microcontroller",
     "cpu",
     "retrocomputing",
@@ -41,14 +42,21 @@ Repository = "https://github.com/anarkiwi/m68hc11"
 Issues = "https://github.com/anarkiwi/m68hc11/issues"
 
 [project.optional-dependencies]
-test = ["pytest>=7"]
+test = ["pytest>=7", "pytest-cov>=5", "pytest-xdist>=3"]
+
+[project.scripts]
+m68hc11 = "m68hc11.__main__:main"
 
 [tool.setuptools]
-py-modules = ["m68hc11"]
+packages = ["m68hc11"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+
+[tool.black]
+line-length = 100
+target-version = ["py312"]
 
 [tool.ruff]
 line-length = 100

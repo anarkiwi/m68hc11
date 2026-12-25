@@ -1,8 +1,8 @@
 # m68hc11
 
-An instruction-level emulator for the **Motorola 68HC11** 8-bit microcontroller
-core, in a single self-contained Python module with **no third-party runtime
-dependencies**.
+An instruction-level emulator and disassembler for the **Motorola 68HC11** and
+**Hitachi HD6301/HD6303** 8-bit microcontroller cores, in Python with **no
+third-party runtime dependencies**.
 
 It exists to *execute real ROM machine code and read back exactly what it
 computes* — register values, memory writes, and elapsed bus cycles — so that
@@ -23,6 +23,8 @@ by squinting at a disassembly.
 - An optional, layered **main-timer + interrupt** model (output compares, timer
   overflow, vectored interrupt delivery).
 - **Illegal opcodes raise** — the emulator never silently mis-decodes.
+- A [recursive-descent disassembler](docs/listing.md) with labels,
+  cross-references, data regions and your own symbols and comments.
 
 Determinism: pure functions only, no wall-clock, no RNG, no global state. The
 same inputs always produce the same outputs.
@@ -41,7 +43,7 @@ import m68hc11
 cpu = m68hc11.HC11()
 ```
 
-Requires Python 3.9+.
+Requires Python 3.12+.
 
 ## Quick start
 
@@ -89,6 +91,17 @@ Decode and functional execution (registers, memory, condition codes) are
 accurate. Cycle counts for the shared 6801 base opcodes are inherited from the
 68HC11 table and are *not* guaranteed cycle-exact for the 6303; the six
 Hitachi-specific opcodes carry their documented HD6303 cycle counts.
+
+## Disassembly
+
+```sh
+m68hc11 dis firmware.bin@8000 --mixed C000:C400 -D main=8123   # from the vectors
+m68hc11 dis firmware.bin@8000 --linear 9658+40                 # a plain sweep
+m68hc11 xref firmware.bin@8000                                 # who refers to what
+```
+
+The same from Python, with comments, tables and strings:
+[docs/listing.md](docs/listing.md).
 
 ## The `call()` harness
 
@@ -158,9 +171,19 @@ class HC11:
     def run_until_irq(self, vector, count=1, max_cycles=10_000_000) -> str
 ```
 
-`Step` (returned by `step`, passed to the trace fn): `pc`, `opcode` bytes, a
-`mnemonic` disassembly string, `cycles` (this instruction), and the resolved
-`ea` (effective address) if any.
+`Step` (returned by `step` and `disassemble`, passed to the trace fn): `pc`,
+`opcode` bytes, a `mnemonic` disassembly string, `cycles` (this instruction), the
+resolved `ea` (effective address) if any, and the decoded operand:
+
+| Field | Meaning |
+| --- | --- |
+| `op` | the operation, e.g. `JSR` |
+| `mode` | addressing mode: `inh imm8 imm16 dir ext idx rel bdir bidx brdir bridx immdir immidx` |
+| `kind` | `seq`, `branch`, `jump`, `call`, `return`, or `illegal` |
+| `target` | where a transfer goes, `None` if indexed |
+| `ref` | the memory operand's address, `None` if indexed |
+| `value` | the immediate |
+| `end` | the address after the instruction |
 
 `State` (returned by `call`): all registers + individual flags + `cycles`
 elapsed during the call.
