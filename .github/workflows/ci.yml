@@ -49,7 +49,7 @@ jobs:
       - name: Black
         run: black --check .
       - name: Pylint
-        run: pylint m68hc11 tools
+        run: pylint m68hc11 tools tests
       - name: Duplicates
         run: pysayme check --behaviour
 

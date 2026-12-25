@@ -53,6 +53,8 @@ def test_compare_checkout_with_itself_never_differs(compare):
 
 def test_compare_trial_reports_a_broken_core(compare):
     class Broken(m68hc11.HC11):
+        """A CPU whose every step corrupts A."""
+
         def step(self):
             st = super().step()
             self.a ^= 1

@@ -68,6 +68,9 @@ target-version = "py312"
 select = ["F", "E", "W", "I", "B", "UP"]
 ignore = ["E741"]
 
+[tool.pylint.basic]
+no-docstring-rgx = "^(_|test_)"
+
 [tool.pylint.format]
 max-line-length = 100
 

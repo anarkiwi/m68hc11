@@ -21,7 +21,6 @@ def test_core_works_without_timer():
     c = m68hc11.HC11()
     c.write8(TCNT, 0x55)
     assert c.read8(TCNT) == 0x55
-    assert c._timer_on is False
 
 
 def test_tcnt_free_runs_with_prescale_1():

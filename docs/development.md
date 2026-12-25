@@ -3,7 +3,7 @@
 ```sh
 pip install -e ".[dev]"
 pytest -n auto --dist=worksteal --cov=m68hc11 --cov-fail-under=85
-ruff check . && black --check . && pylint m68hc11 tools && pysayme check --behaviour
+ruff check . && black --check . && pylint m68hc11 tools tests && pysayme check --behaviour
 ```
 
 ## Layout
