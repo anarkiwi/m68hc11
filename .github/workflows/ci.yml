@@ -50,6 +50,11 @@ jobs:
         run: black --check .
       - name: Pylint
         run: pylint m68hc11 tools tests
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/pysayme
+          key: pysayme-${{ runner.os }}-${{ hashFiles('pyproject.toml') }}
+          restore-keys: pysayme-${{ runner.os }}-
       - name: Duplicates
         run: pysayme check --behaviour
 
