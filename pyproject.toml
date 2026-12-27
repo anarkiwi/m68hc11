@@ -68,6 +68,11 @@ target-version = "py312"
 select = ["F", "E", "W", "I", "B", "UP"]
 ignore = ["E741"]
 
+[tool.pysayme]
+roots = ["."]
+strict-roots = true
+strict-reasons = true
+
 [tool.pylint.basic]
 no-docstring-rgx = "^(_|test_)"
 
