@@ -75,3 +75,13 @@ jobs:
         with:
           name: dist
           path: dist/
+
+  ci:
+    if: always()
+    needs: [test, lint, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: exit 1
